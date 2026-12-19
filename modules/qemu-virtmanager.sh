@@ -10,7 +10,7 @@ install_qemu_virtmanager() {
     # Step 1: Install the Packages
     printf "${CYAN}Updating package lists and installing packages...\n${NC}"
     sudo apt-get update
-    sudo apt-get -y install qemu-kvm libvirt-daemon-system libvirt-clients bridge-utils virt-manager
+    sudo apt-get -y install qemu-system-x86 libvirt-daemon-system libvirt-clients bridge-utils virt-manager
 
     # Step 2: Enable and Start the Service
     printf "${CYAN}Enabling and starting libvirtd service...\n${NC}"
