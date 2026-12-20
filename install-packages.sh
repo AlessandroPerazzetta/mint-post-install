@@ -1,17 +1,110 @@
 #!/bin/bash
 
+show_usage() {
+    cat <<'EOF'
+Usage:
+  ./install-packages.sh [OPTIONS]
+  curl -s https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/main/install-packages.sh | bash -s -- [OPTIONS]
+
+Options:
+  -h, --help       Show this help message and exit.
+      --none       Pre-deselect all optional modules.
+      --upgrade    Run apt-get upgrade after apt-get update.
+      --dir PATH   Use a local checkout at PATH for lib/ and modules/
+                   instead of downloading them from GitHub.
+
+Examples:
+  ./install-packages.sh
+  ./install-packages.sh --none
+  ./install-packages.sh --upgrade
+  ./install-packages.sh --none --upgrade
+  curl -s https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/main/install-packages.sh | bash -s -- --help
+
+  # Run the piped script but reuse a local clone (e.g. after editing modules)
+  curl -s https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/main/install-packages.sh | bash -s -- --dir ~/Dev/github/mint-post-install
+EOF
+}
+
+# ---------------------------------------------------------------------------
+# Argument parsing (must run before any downloads or system changes)
+# ---------------------------------------------------------------------------
+ALL_OFF=false
+DO_UPGRADE=false
+LOCAL_DIR=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help)
+            show_usage
+            exit 0
+            ;;
+        --none)
+            ALL_OFF=true
+            shift
+            ;;
+        --upgrade)
+            DO_UPGRADE=true
+            shift
+            ;;
+        --dir)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                printf "Error: --dir requires a path argument\n\n" >&2
+                show_usage >&2
+                exit 2
+            fi
+            LOCAL_DIR="$2"
+            shift 2
+            ;;
+        --dir=*)
+            LOCAL_DIR="${1#--dir=}"
+            if [[ -z "$LOCAL_DIR" ]]; then
+                printf "Error: --dir requires a non-empty path\n\n" >&2
+                show_usage >&2
+                exit 2
+            fi
+            shift
+            ;;
+        *)
+            printf "Error: unknown option '%s'\n\n" "$1" >&2
+            show_usage >&2
+            exit 2
+            ;;
+    esac
+done
+
 # ---------------------------------------------------------------------------
 # Context detection: local clone vs pipe (curl | bash)
 # ---------------------------------------------------------------------------
 if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    # Running from a local file: the script's own directory is the checkout.
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    if [[ -n "$LOCAL_DIR" ]]; then
+        SCRIPT_DIR="$(cd "$LOCAL_DIR" 2>/dev/null && pwd)" || {
+            printf "Error: --dir path not found: %s\n" "$LOCAL_DIR" >&2
+            exit 2
+        }
+    fi
 else
-    SCRIPT_DIR="$(mktemp -d /tmp/mint-post-install.XXXXXX)"
-    REMOTE_BRANCH="${MINT_BRANCH:-main}"
-    REMOTE_BASE="https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/${REMOTE_BRANCH}"
-    REMOTE_API_BASE="https://api.github.com/repos/AlessandroPerazzetta/mint-post-install"
     _remote_mode=true
+    if [[ -n "$LOCAL_DIR" ]]; then
+        # Piped run, but use a local checkout instead of downloading.
+        SCRIPT_DIR="$(cd "$LOCAL_DIR" 2>/dev/null && pwd)" || {
+            printf "Error: --dir path not found: %s\n" "$LOCAL_DIR" >&2
+            exit 2
+        }
+        _remote_mode=false
+    else
+        SCRIPT_DIR="$(mktemp -d /tmp/mint-post-install.XXXXXX)"
+        REMOTE_BRANCH="${MINT_BRANCH:-main}"
+        REMOTE_BASE="https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/${REMOTE_BRANCH}"
+        REMOTE_API_BASE="https://api.github.com/repos/AlessandroPerazzetta/mint-post-install"
+    fi
 fi
+
+if [[ ! -d "${SCRIPT_DIR}/lib" || ! -d "${SCRIPT_DIR}/modules" ]]; then
+    printf "Error: '%s' does not look like a mint-post-install checkout (missing lib/ or modules/)\n" "${SCRIPT_DIR}" >&2
+    exit 1
+fi
+
 LIB_DIR="${SCRIPT_DIR}/lib"
 MODULES_DIR="${SCRIPT_DIR}/modules"
 
@@ -33,14 +126,6 @@ detect_mint_version
 printf "${YELLOW}------------------------------------------------------------------\n${NC}"
 printf "${YELLOW}Starting ...\n${NC}"
 printf "${YELLOW}------------------------------------------------------------------\n${NC}"
-
-# Parse global arguments (needed before system update runs)
-ALL_OFF=false
-DO_UPGRADE=false
-for arg in "$@"; do
-    [[ "$arg" == "--none" ]] && ALL_OFF=true
-    [[ "$arg" == "--upgrade" ]] && DO_UPGRADE=true
-done
 
 printf "${YELLOW}Updating system...\n${NC}"
 sleep 1

@@ -15,7 +15,25 @@ curl -s https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install
 
 # Also run the full system upgrade (skipped by default)
 curl -s https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/main/install-packages.sh | bash -s -- --upgrade
+
+# Combine options
+curl -s https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/main/install-packages.sh | bash -s -- --none --upgrade
+
+# Show all CLI options and usage examples
+curl -s https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/main/install-packages.sh | bash -s -- --help
 ```
+
+### Use a local checkout
+
+Pass `--dir PATH` to run the piped script against a local clone (useful after
+editing modules locally). `lib/` and `modules/` are read from that directory
+instead of being downloaded:
+
+```bash
+curl -s https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/main/install-packages.sh | bash -s -- --dir ~/Dev/github/mint-post-install
+```
+
+`MINT_BRANCH` still selects the branch when downloading from GitHub (default: `main`).
 
 
 ## Project Structure
