@@ -100,11 +100,6 @@ else
     fi
 fi
 
-if [[ ! -d "${SCRIPT_DIR}/lib" || ! -d "${SCRIPT_DIR}/modules" ]]; then
-    printf "Error: '%s' does not look like a mint-post-install checkout (missing lib/ or modules/)\n" "${SCRIPT_DIR}" >&2
-    exit 1
-fi
-
 LIB_DIR="${SCRIPT_DIR}/lib"
 MODULES_DIR="${SCRIPT_DIR}/modules"
 
@@ -113,6 +108,15 @@ if [[ "${_remote_mode:-false}" == "true" ]]; then
     for f in colors.sh helpers.sh; do
         curl -fsSLo "${LIB_DIR}/${f}" "${REMOTE_BASE}/lib/${f}"
     done
+    if [[ ! -s "${LIB_DIR}/colors.sh" || ! -s "${LIB_DIR}/helpers.sh" ]]; then
+        printf "Error: failed to download lib/ files from %s\n" "${REMOTE_BASE}" >&2
+        exit 1
+    fi
+else
+    if [[ ! -d "${LIB_DIR}" || ! -d "${MODULES_DIR}" ]]; then
+        printf "Error: '%s' does not look like a mint-post-install checkout (missing lib/ or modules/)\n" "${SCRIPT_DIR}" >&2
+        exit 1
+    fi
 fi
 
 # shellcheck source=lib/colors.sh
