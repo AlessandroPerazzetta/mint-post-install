@@ -95,8 +95,10 @@ else
     else
         SCRIPT_DIR="$(mktemp -d /tmp/mint-post-install.XXXXXX)"
         REMOTE_BRANCH="${MINT_BRANCH:-main}"
-        REMOTE_BASE="https://raw.githubusercontent.com/AlessandroPerazzetta/mint-post-install/${REMOTE_BRANCH}"
-        REMOTE_API_BASE="https://api.github.com/repos/AlessandroPerazzetta/mint-post-install"
+        # Single-request repo snapshot from codeload: avoids the GitHub REST API
+        # (unauthenticated rate limit: 60 req/h per IP) and the jq bootstrap
+        # dependency needed to list modules.
+        REMOTE_ARCHIVE="https://codeload.github.com/AlessandroPerazzetta/mint-post-install/tar.gz/refs/heads/${REMOTE_BRANCH}"
     fi
 fi
 
@@ -104,19 +106,17 @@ LIB_DIR="${SCRIPT_DIR}/lib"
 MODULES_DIR="${SCRIPT_DIR}/modules"
 
 if [[ "${_remote_mode:-false}" == "true" ]]; then
-    mkdir -p "${LIB_DIR}" "${MODULES_DIR}"
-    for f in colors.sh helpers.sh; do
-        curl -fsSLo "${LIB_DIR}/${f}" "${REMOTE_BASE}/lib/${f}"
-    done
-    if [[ ! -s "${LIB_DIR}/colors.sh" || ! -s "${LIB_DIR}/helpers.sh" ]]; then
-        printf "Error: failed to download lib/ files from %s\n" "${REMOTE_BASE}" >&2
+    printf "Downloading repository archive (%s)...\n" "${REMOTE_BRANCH}"
+    if ! curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 "${REMOTE_ARCHIVE}" \
+        | tar -xz -C "${SCRIPT_DIR}" --strip-components=1; then
+        printf "Error: failed to download repository archive from %s\n" "${REMOTE_ARCHIVE}" >&2
         exit 1
     fi
-else
-    if [[ ! -d "${LIB_DIR}" || ! -d "${MODULES_DIR}" ]]; then
-        printf "Error: '%s' does not look like a mint-post-install checkout (missing lib/ or modules/)\n" "${SCRIPT_DIR}" >&2
-        exit 1
-    fi
+fi
+
+if [[ ! -d "${LIB_DIR}" || ! -d "${MODULES_DIR}" ]]; then
+    printf "Error: '%s' does not look like a mint-post-install checkout (missing lib/ or modules/)\n" "${SCRIPT_DIR}" >&2
+    exit 1
 fi
 
 # shellcheck source=lib/colors.sh
@@ -166,27 +166,6 @@ for entry in "${commands_to_check_exist[@]}"; do
     fi
 done
 sleep 1
-
-# Remote module discovery — deferred until curl and jq are guaranteed available
-if [[ "${_remote_mode:-false}" == "true" ]]; then
-    printf "${YELLOW}Fetching module list from remote...\n${NC}"
-    _api_url="${REMOTE_API_BASE}/contents/modules?ref=${REMOTE_BRANCH}"
-    _module_keys="$(curl -fsSL "${_api_url}" \
-        | jq -r '.[] | select(.name | endswith(".sh")) | .name[:-3]')"
-    if [[ -z "$_module_keys" ]]; then
-        printf "${RED}ERROR: Failed to fetch module list from %s\n${NC}" "${_api_url}" >&2
-        exit 1
-    fi
-    _total_modules=$(wc -l <<< "$_module_keys")
-    _current_module=0
-    printf "${YELLOW}Downloading %d modules...\n${NC}" "${_total_modules}"
-    while IFS= read -r key; do
-        _current_module=$(( _current_module + 1 ))
-        printf "${LCYAN}[%d/%d] Downloading module: %s\n${NC}" "${_current_module}" "${_total_modules}" "${key}"
-        curl -fsSLo "${MODULES_DIR}/${key}.sh" "${REMOTE_BASE}/modules/${key}.sh"
-    done <<< "$_module_keys"
-    printf "${LGREEN}All modules downloaded.\n${NC}"
-fi
 
 read dialog <<< "$(which whiptail dialog 2> /dev/null)"
 [[ "$dialog" ]] || {
